@@ -36,8 +36,8 @@ After extraction, the invoice's logistics claims are verified against AIS vessel
 
 ## Features
 
-- **BOL scanner web app** — standalone FastAPI app: drag-drop a Bill of Lading image, get an instant authenticity verdict
-- **5-tab Streamlit dashboard** — extraction, chatbot, fraud detection, telemetry validation, email ingestion
+- **6-tab Streamlit dashboard** — extraction, chatbot, fraud detection, telemetry validation, email ingestion, BOL scanner
+- **BOL scanner (Tab 6 + standalone API)** — drag-drop a Bill of Lading image; LLaMA-4 extracts all logistics fields, telemetry validates the physical event in one click
 - **LLaMA-4 Scout extraction** — vision-capable LLM via Groq API; multilingual (8+ languages); BOL-specific prompt extracts vessel, ports, cargo, tonnage
 - **Isolation Forest anomaly detection** — unsupervised ML on invoice amount patterns
 - **Skuld Cases A–D** — four maritime fraud patterns from P&I Club case files
@@ -163,9 +163,13 @@ Both live modes fall back silently to the local registry on network or API error
 
 ---
 
-### 4. BOL Scanner Web App
+### 4. BOL Scanner (Tab 6 + Standalone API)
 
-A focused, standalone web interface for scanning a single Bill of Lading image — no login, no setup beyond running the server.
+Available in two ways — same extraction engine, same telemetry verdict:
+
+**Tab 6 in the Streamlit dashboard** (recommended): upload a BOL image, click **Scan & Validate BOL** — one button runs extraction and telemetry end-to-end.
+
+**Standalone FastAPI web app** (`bol_scanner_app.py`): drag-drop interface + `/scan` REST endpoint for programmatic integration.
 
 ```
 Upload BOL image (JPEG / PNG / WebP)
@@ -177,15 +181,12 @@ LLaMA-4 Scout extracts: vessel name, MMSI, IMO, voyage number,
 Cargo description → type mapping
   e.g. "bulk wheat" → grain  |  "crude petroleum" → crude_oil
         ↓
-telemetry_context_validation() — same engine as the Streamlit app
+telemetry_context_validation() — shared engine, same AIS priority
         ↓
-Verdict rendered in browser:
-  ✅ CLEAR     — physical event confirmed
-  ⚠️ REVIEW    — API unavailable or vessel not identified
-  🚨 BLOCKED   — fraud indicator detected + field breakdown
+Verdict:  ✅ CLEAR  /  ⚠️ REVIEW  /  🚨 BLOCKED  + per-field breakdown
 ```
 
-**Run the BOL scanner:**
+**Run the standalone BOL scanner API:**
 ```bash
 uvicorn bol_scanner_app:app --reload --port 8502
 # open http://localhost:8502
@@ -228,19 +229,19 @@ The Telemetry Validation tab has 10 built-in scenarios. Key examples:
 
 ```
 SmartInvoiceAI/
-├── enhanced_ui.py          # 5-tab Streamlit dashboard
-├── bol_scanner_app.py      # FastAPI BOL authenticity scanner (standalone web app)
+├── enhanced_ui.py          # 6-tab Streamlit dashboard (main app)
+├── bol_scanner_app.py      # FastAPI BOL scanner — standalone web app + /scan API
 ├── templates/
 │   └── bol_index.html      # BOL scanner frontend — single-file, no build step
-├── telemetry_validator.py  # Shared validation engine (used by both apps)
-├── email_ingestor.py       # VEC email header analysis + attachment extraction
+├── telemetry_validator.py  # Shared validation engine (MarineTraffic → AISStream → mock)
+├── email_ingestor.py       # VEC header analysis, IMAP fetch, attachment extraction
 ├── utils.py                # Pydantic models, Groq client, image helpers
 ├── analytics.py            # Isolation Forest anomaly detection
 ├── app.py                  # Single-invoice baseline app (original SmartInvoiceAI)
 ├── maritime_registry.json  # Mock AIS registry — 3 vessels keyed by MMSI
 ├── requirements.txt
 ├── .streamlit/
-│   └── secrets.toml        # GROQ_API_KEY, MARINETRAFFIC_API_KEY
+│   └── secrets.toml        # GROQ_API_KEY, AISSTREAM_API_KEY, MARINETRAFFIC_API_KEY
 ├── .Dataset/               # Sample invoices in multiple languages
 └── Results/                # JSON/CSV exports, fraud reports
 ```
@@ -269,28 +270,32 @@ SmartInvoiceAI/
 
 4. Run the apps:
 
-   **Streamlit dashboard** (full 5-tab suite):
+   **Streamlit dashboard** (full 6-tab suite — recommended):
    ```bash
    streamlit run enhanced_ui.py
+   # opens http://localhost:8501
    ```
 
-   **BOL scanner web app** (standalone):
+   **Standalone BOL scanner API** (optional — for programmatic `/scan` access):
    ```bash
    uvicorn bol_scanner_app:app --reload --port 8502
-   # open http://localhost:8502
+   # opens http://localhost:8502
    ```
 
-Both apps read from the same `secrets.toml`. Without a MarineTraffic key, all telemetry checks use the local `maritime_registry.json` — all demo scenarios work fully offline.
+Both apps read from the same `secrets.toml`. Without any AIS key, all telemetry checks use the local `maritime_registry.json` — all demo scenarios work fully offline.
 
 ---
 
 ## UI
 
-| Tab | Screenshot |
-|---|---|
-| **Main Interface** | ![image](https://github.com/user-attachments/assets/2e8c9582-ff0c-4790-817f-95298c7d43f2) |
-| **Fraud Detection** | ![Screenshot 2025-06-03 231430](https://github.com/user-attachments/assets/c9531a28-631a-46b8-9574-ae2e7d02c00f) |
-| **Chat Assistant** | ![image](https://github.com/user-attachments/assets/11de9800-101e-4099-bf3c-b81815efbc83) |
+| Tab | Purpose | Screenshot |
+|---|---|---|
+| 📄 Invoice Extraction | Batch upload, LLaMA extraction, confidence scoring, CSV/JSON export | ![image](https://github.com/user-attachments/assets/2e8c9582-ff0c-4790-817f-95298c7d43f2) |
+| 🤖 Chatbot | Natural language queries over extracted invoice data | ![image](https://github.com/user-attachments/assets/11de9800-101e-4099-bf3c-b81815efbc83) |
+| 🚨 Fraud Detection | Rules-based checks: duplicates, high amounts, tax anomalies | ![Screenshot 2025-06-03 231430](https://github.com/user-attachments/assets/c9531a28-631a-46b8-9574-ae2e7d02c00f) |
+| 🛰️ Telemetry Validation | AIS validation — 10 demo scenarios + manual input, live/mock banner | |
+| 📧 Email Ingestion | `.eml` upload, live IMAP fetch, or demo inbox — VEC header analysis | |
+| 🚢 BOL Scanner | Upload BOL image → extract all fields → telemetry verdict in one click | |
 
 ---
 
@@ -329,6 +334,7 @@ In addition to telemetry validation, Tab 3 applies document-level rules:
 - [x] VEC email header analysis (reply-to mismatch, impersonation, urgency keywords)
 - [x] Three-way verdict: CLEAR / REVIEW / BLOCKED
 - [x] BOL scanner web app — FastAPI + drag-drop frontend, LLaMA BOL extraction, cargo type mapping
+- [x] BOL Scanner integrated into Streamlit as Tab 6 — single-click scan + validate
 - [x] AISStream real-time WebSocket integration — live vessel position check with listen window
 - [x] IMAP mailbox integration — fetch unread invoice emails directly from Gmail, Outlook, Yahoo, or any IMAP provider
 - [ ] Auto-extract MMSI, voyage ID, and port from invoice image via LLaMA (Streamlit tab auto-fill)
